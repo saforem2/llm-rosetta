@@ -202,6 +202,46 @@ def discover_config(explicit_path: str | None = None) -> str | None:
 # ---------------------------------------------------------------------------
 # Config class
 # ---------------------------------------------------------------------------
+def _parse_context_limits(
+    raw_models: dict[str, Any],
+) -> tuple[dict[str, int], dict[str, int]]:
+    """Read per-model context window / max-output overrides.
+
+    Accepts ``context_window``/``contextWindow`` and ``max_tokens``/``maxTokens``
+    per model entry. A top-level ``model_defaults`` block is applied by the caller.
+    """
+    context_windows: dict[str, int] = {}
+    max_tokens: dict[str, int] = {}
+    for name, value in raw_models.items():
+        if not isinstance(value, dict):
+            continue
+        cw = value.get("context_window", value.get("contextWindow"))
+        mt = value.get("max_tokens", value.get("maxTokens"))
+        if cw is not None:
+            context_windows[name] = int(cw)
+        if mt is not None:
+            max_tokens[name] = int(mt)
+    return context_windows, max_tokens
+
+
+def _apply_model_defaults(
+    raw: dict[str, Any],
+    models: dict[str, Any],
+    context_windows: dict[str, int],
+    max_tokens: dict[str, int],
+) -> None:
+    defaults = raw.get("model_defaults", {})
+    if not isinstance(defaults, dict):
+        return
+    cw = defaults.get("context_window", defaults.get("contextWindow"))
+    mt = defaults.get("max_tokens", defaults.get("maxTokens"))
+    if cw is not None:
+        for name in models:
+            context_windows.setdefault(name, int(cw))
+    if mt is not None:
+        for name in models:
+            max_tokens.setdefault(name, int(mt))
+
 
 
 class GatewayConfig:
@@ -230,27 +270,15 @@ class GatewayConfig:
 
         # Per-model context window / output limits (for /v1/models discovery).
         # Optional per-model keys: context_window (or contextWindow) and
-        # max_tokens (or maxTokens). Also honours a top-level model_defaults
-        # block so shared limits don't need repeating on every entry.
-        self.model_context_windows: dict[str, int] = {}
-        self.model_max_tokens: dict[str, int] = {}
-        for _mname, _mval in raw.get("models", {}).items():
-            if isinstance(_mval, dict):
-                _cw = _mval.get("context_window", _mval.get("contextWindow"))
-                _mt = _mval.get("max_tokens", _mval.get("maxTokens"))
-                if _cw is not None:
-                    self.model_context_windows[_mname] = int(_cw)
-                if _mt is not None:
-                    self.model_max_tokens[_mname] = int(_mt)
-        _defaults = raw.get("model_defaults", {})
-        _dcw = _defaults.get("context_window", _defaults.get("contextWindow"))
-        _dmt = _defaults.get("max_tokens", _defaults.get("maxTokens"))
-        if _dcw is not None:
-            for _n in self.models:
-                self.model_context_windows.setdefault(_n, int(_dcw))
-        if _dmt is not None:
-            for _n in self.models:
-                self.model_max_tokens.setdefault(_n, int(_dmt))
+        # max_tokens (or maxTokens). A top-level model_defaults block covers
+        # shared limits.
+        self.model_context_windows, self.model_max_tokens = _parse_context_limits(
+            raw.get("models", {})
+        )
+        _apply_model_defaults(
+            raw, self.models, self.model_context_windows, self.model_max_tokens
+        )
+
 
 
         # Per-model URL template overrides.
