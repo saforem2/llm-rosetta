@@ -243,7 +243,6 @@ def _apply_model_defaults(
             max_tokens.setdefault(name, int(mt))
 
 
-
 class GatewayConfig:
     """Parsed and validated gateway configuration."""
 
@@ -278,8 +277,6 @@ class GatewayConfig:
         _apply_model_defaults(
             raw, self.models, self.model_context_windows, self.model_max_tokens
         )
-
-
 
         # Per-model URL template overrides.
         self.model_url_templates: dict[str, str] = {}
